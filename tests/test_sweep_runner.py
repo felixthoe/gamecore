@@ -246,6 +246,41 @@ def test_sweep_space_change_rejected_when_not_superset(tmp_path, monkeypatch):
     assert aggregated_after_abort == original_aggregated
 
 
+def test_code_state_is_recorded_per_start(tmp_path, monkeypatch):
+    """Each start appends its code state; changed code asks before continuing."""
+    def make_runner():
+        return SweepRunner(
+            experiment_name="code_exp",
+            base_dir=str(tmp_path / "sweep_data"),
+            sweep_space={"param_a": ["ok"], "param_b": [1]},
+            run_trial_fn=dummy_run_trial_fn,
+            n_trials=1,
+            parallel=False,
+        )
+
+    first = make_runner()
+    first.run()
+    path = os.path.join(first.experiment_logger.dir, "code_state.json")
+    with open(path, "r") as f:
+        starts = json.load(f)["starts"]
+    assert len(starts) == 1
+    assert starts[0]["experiment"]["commit"] and starts[0]["gamecore"]["commit"]  # both in the gamecore repository
+
+    starts[0]["experiment"]["commit"] = "an older commit"
+    with open(path, "w") as f:
+        json.dump({"starts": starts}, f)
+    answers = iter(["c", "a"])  # continue the experiment, then abort because of the changed code
+    monkeypatch.setattr("builtins.input", lambda *_: next(answers))
+    make_runner().run()
+    with open(path, "r") as f:
+        assert len(json.load(f)["starts"]) == 1
+
+    answers = iter(["c", "c"])  # continue anyway
+    make_runner().run()
+    with open(path, "r") as f:
+        assert len(json.load(f)["starts"]) == 2
+
+
 #############################
 # SeedRegistry / SweepSpace unit tests
 #############################
