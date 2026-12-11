@@ -58,6 +58,7 @@ def make_random_costs(
     cross_terms: bool = False,
     sparsity: float = 0.0,
     amplitude: float = 10.0,
+    r_ijj_scale: float = 1.0,
     diag: bool = True,
     max_iter: int = 1000,
     seed: int | None = None,
@@ -85,6 +86,10 @@ def make_random_costs(
         Fraction of zero entries to introduce in the cost matrices. Not applied to those defined positive definite.
     amplitude : float
         Amplitude for the random entries in the cost matrices.
+    r_ijj_scale : float
+        Factor on the amplitude of R_i,jj (j != i), i.e., on how strongly player i weights the inputs
+        of the other players. The cross terms follow: R_i,jk scales with r_ijj_scale if j, k != i and
+        with its square root if j or k is i, so the correlation C stays the same.
     diag : bool
         Structure of the Q and R matrices. If True, use diagonal matrices,
         if False, use full matrices.
@@ -127,7 +132,7 @@ def make_random_costs(
     for i in range(N):
         for j, m_j in enumerate(ms):
             if j != i:
-                Rs[i][(j, j)] = random_PSD_matrix(n=m_j, diag=diag, sparsity=sparsity, amplitude=amplitude, rng=rng)
+                Rs[i][(j, j)] = random_PSD_matrix(n=m_j, diag=diag, sparsity=sparsity, amplitude=r_ijj_scale * amplitude, rng=rng)
 
     # 3. R_i,jk for j != k
     if cross_terms:
