@@ -59,6 +59,20 @@ def test_cross_terms_keep_the_diagonal_blocks(diag: bool) -> None:
         assert any(np.any(cost_crossed.R[(j, k)]) for j in range(system.N) for k in range(system.N) if j != k)
 
 
+@pytest.mark.parametrize("cross_terms", [False, True])
+@pytest.mark.parametrize("r_ijj_scale", [0.0, 0.1])
+def test_r_ijj_scale(cross_terms: bool, r_ijj_scale: float) -> None:
+    """Same seed: Q_i and R_i,ii unchanged, R_i,jk scaled by sqrt(r_ijj_scale) per index other than i."""
+    system = make_random_system(n=3, ms=[2, 1, 2], seed=SEED)
+    plain = make_random_costs(system, diag=False, cross_terms=cross_terms, seed=SEED)
+    scaled = make_random_costs(system, diag=False, cross_terms=cross_terms, r_ijj_scale=r_ijj_scale, seed=SEED)
+    for i, (cost_plain, cost_scaled) in enumerate(zip(plain, scaled)):
+        assert np.allclose(cost_scaled.Q, cost_plain.Q)
+        assert cost_scaled.R.keys() == cost_plain.R.keys()
+        for (j, k), R in cost_plain.R.items():
+            assert np.allclose(cost_scaled.R[(j, k)], np.sqrt(r_ijj_scale) ** ((j != i) + (k != i)) * R)
+
+
 def test_psd_costs_see_the_zero_modes_of_a_sparse_system() -> None:
     """Detectability of (A, Q_i) includes the zero modes of a singular A."""
     for seed in range(300):

@@ -23,6 +23,7 @@ def make_random_lq_game(
     cost_cross_terms: bool = False,
     cost_sparsity: float = 0.0,
     cost_amplitude: float = 10.0,
+    cost_r_ijj_scale: float = 1.0,
     cost_diag: bool = True,
     strategy_init: Literal["joint_lqr", "random_pole_placement", "random_bisection"] = "random_bisection",
     strategy_amplitude: float = 1.0,
@@ -72,6 +73,8 @@ def make_random_lq_game(
         Fraction of zero entries to introduce in the cost matrices. Not applied to those defined positive definite.
     cost_amplitude: float
         Amplitude for the random entries in the cost matrices.
+    cost_r_ijj_scale : float
+        Factor on the amplitude of R_i,jj (j != i); see `make_random_costs`.
     cost_diag : bool
         Structure of the Q and R matrices. If True, use diagonal matrices,
         if False, use full matrices.
@@ -119,6 +122,7 @@ def make_random_lq_game(
         cost_cross_terms=cost_cross_terms,
         cost_sparsity=cost_sparsity,
         cost_amplitude=cost_amplitude,
+        cost_r_ijj_scale=cost_r_ijj_scale,
         cost_diag=cost_diag,
         strategy_init=strategy_init,
         strategy_amplitude=strategy_amplitude,
