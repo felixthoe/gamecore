@@ -1,10 +1,15 @@
 # src/gamecore/sweep_runner/runner.py
 
+import importlib.metadata
+import inspect
+import json
 import logging
 import multiprocessing
 multiprocessing.set_start_method("spawn", force=True)
 import os
 import shutil
+import subprocess
+import sys
 import time
 import traceback
 from abc import ABC
@@ -137,7 +142,8 @@ class SweepRunner(ABC):
 
     def run(self):
         """
-        Run the full parameter sweep.
+        Run the full parameter sweep. Each start appends its code state to `code_state.json`
+        (see `_code_state`).
         """
         mode = self._prepare_experiment_directory()
         if mode == "abort":
@@ -150,6 +156,8 @@ class SweepRunner(ABC):
             if self._check_sweep_space_consistency() == "abort":
                 return
         if self._check_seed_sync_by_consistency() == "abort":
+            return
+        if self._check_code_state() == "abort":
             return
 
         self.seed_registry = SeedRegistry(
@@ -354,6 +362,75 @@ class SweepRunner(ABC):
                         return "abort"
                     else:
                         print("❓ Invalid input. Please enter 'y' or 'n'.")
+        return "ok"
+
+    def _code_state(self) -> dict:
+        """
+        Code state of this start: commit, uncommitted changes and untracked files of the git
+        repository that holds `run_trial_fn` and of gamecore (for an installed gamecore without a
+        repository, its version and the source pip installed it from), and the versions of
+        Python, numpy and scipy.
+
+        Returns
+        -------
+        dict
+            JSON-serializable code state; a repository entry is None if there is none.
+        """
+        def git(path: str, *args: str) -> str | None:
+            try:
+                out = subprocess.run(["git", "-C", path, *args], capture_output=True, text=True)
+            except OSError:
+                return None
+            return out.stdout if out.returncode == 0 else None
+
+        def repo(path: str) -> dict | None:
+            commit = git(path, "rev-parse", "HEAD")
+            if commit is None:
+                return None
+            return {"commit": commit.strip(), "diff": git(path, "diff", "HEAD"),
+                    "untracked": (git(path, "ls-files", "--others", "--exclude-standard") or "").split()}
+
+        source = inspect.getsourcefile(self.run_trial_fn)
+        gamecore = repo(os.path.dirname(os.path.abspath(__file__)))
+        if gamecore is None:
+            dist = importlib.metadata.distribution("gamecore")
+            gamecore = {"version": dist.version, "direct_url": json.loads(dist.read_text("direct_url.json") or "null")}
+        return {
+            "timestamp": datetime.now().isoformat(),
+            "experiment": repo(os.path.dirname(os.path.abspath(source))) if source else None,
+            "gamecore": gamecore,
+            "python": sys.version,
+            "packages": {name: importlib.metadata.version(name) for name in ("numpy", "scipy")},
+        }
+
+    def _check_code_state(self) -> str:
+        """
+        Append the code state of this start to `code_state.json`. If the last start of the
+        experiment ran other code, ask whether to continue anyway, since the results of both would
+        mix in one experiment.
+
+        Returns
+        -------
+        str
+            "ok" or "abort".
+        """
+        current = self._code_state()
+        path = os.path.join(self.experiment_logger.dir, "code_state.json")
+        starts = self.experiment_logger.load_dict(name="code_state")["starts"] if os.path.exists(path) else []
+        changed = [key for key in ("experiment", "gamecore", "python", "packages") if starts and starts[-1][key] != current[key]]
+        if changed:
+            print(f"\n⚠️  Warning: The code has changed since the last start of this experiment: {', '.join(changed)}")
+            while True:
+                answer = input("Choose action: [c]ontinue anyway, [a]bort: ").strip().lower()
+                if answer in {"c", "continue"}:
+                    print("✅ Continuing with the changed code.")
+                    break
+                elif answer in {"a", "abort"}:
+                    print("❌ Aborting due to changed code.")
+                    return "abort"
+                else:
+                    print("❓ Invalid input. Please choose 'c' or 'a'.")
+        self.experiment_logger.log_dict(name="code_state", data={"starts": starts + [current]})
         return "ok"
 
     def _create_sweep_args(self) -> list[tuple]:
